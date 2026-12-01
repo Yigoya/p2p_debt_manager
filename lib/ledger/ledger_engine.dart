@@ -13,7 +13,10 @@ class LedgerEngine {
     final Map<String, double> netBalances = {};
 
     for (final txn in transactions) {
-      if (txn.status != TransactionStatus.confirmed) continue;
+      if (txn.status != TransactionStatus.confirmed &&
+          txn.status != TransactionStatus.paymentRequested) {
+        continue;
+      }
 
       final payerId = txn.payerId;
 
@@ -43,20 +46,24 @@ class LedgerEngine {
 
       if (amount > 0) {
         // userId owes currentUser
-        balances.add(DebtBalance(
-          fromUserId: userId,
-          toUserId: currentUserId,
-          amount: amount,
-          currency: 'ETB',
-        ));
+        balances.add(
+          DebtBalance(
+            fromUserId: userId,
+            toUserId: currentUserId,
+            amount: amount,
+            currency: 'ETB',
+          ),
+        );
       } else {
         // currentUser owes userId
-        balances.add(DebtBalance(
-          fromUserId: currentUserId,
-          toUserId: userId,
-          amount: -amount,
-          currency: 'ETB',
-        ));
+        balances.add(
+          DebtBalance(
+            fromUserId: currentUserId,
+            toUserId: userId,
+            amount: -amount,
+            currency: 'ETB',
+          ),
+        );
       }
     }
 
@@ -131,7 +138,9 @@ class LedgerEngine {
 
       case SplitType.percentage:
         if (customValues == null) {
-          throw ArgumentError('Percentage values required for percentage split');
+          throw ArgumentError(
+            'Percentage values required for percentage split',
+          );
         }
         return {
           for (final entry in customValues.entries)

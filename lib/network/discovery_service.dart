@@ -8,6 +8,7 @@ import 'package:p2p_debt_manager/domain/entities/device_entity.dart';
 class DiscoveryService {
   BonsoirBroadcast? _broadcast;
   BonsoirDiscovery? _discovery;
+  String _selfDeviceId = '';
   final _discoveredDevices = <String, DeviceEntity>{};
   final _deviceStreamController =
       StreamController<List<DeviceEntity>>.broadcast();
@@ -24,14 +25,13 @@ class DiscoveryService {
     required int port,
   }) async {
     try {
+      _selfDeviceId = deviceId;
+
       final service = BonsoirService(
         name: deviceName,
         type: AppConstants.mdnsServiceType,
         port: port,
-        attributes: {
-          'device_id': deviceId,
-          'user_id': userId,
-        },
+        attributes: {'device_id': deviceId, 'user_id': userId},
       );
 
       _broadcast = BonsoirBroadcast(service: service);
@@ -68,9 +68,24 @@ class DiscoveryService {
   }
 
   void _onServiceFound(BonsoirDiscoveryEvent event) {
-    appLogger.d('Service found: ${event.service?.name}');
-    if (event.service != null && event.isServiceResolved) {
+    final service = event.service;
+    if (service == null) return;
+
+    appLogger.d('Service found: ${service.name}');
+
+    if (event.isServiceResolved) {
       _onServiceResolved(event);
+      return;
+    }
+
+    try {
+      final discovery = _discovery;
+      if (discovery == null) return;
+
+      // Trigger explicit resolve so we can get host/port.
+      service.resolve(discovery.serviceResolver);
+    } catch (e) {
+      appLogger.w('Failed to resolve discovered service: ${service.name} ($e)');
     }
   }
 
@@ -78,27 +93,36 @@ class DiscoveryService {
     final service = event.service;
     if (service == null) return;
 
-    final resolvedService =
-        service is ResolvedBonsoirService ? service : null;
+    final resolvedService = service is ResolvedBonsoirService ? service : null;
     if (resolvedService == null) return;
 
     final deviceId = resolvedService.attributes['device_id'] ?? '';
     final userId = resolvedService.attributes['user_id'] ?? '';
+    final host = resolvedService.host?.trim() ?? '';
 
     if (deviceId.isEmpty) return;
+    if (_selfDeviceId.isNotEmpty && deviceId == _selfDeviceId) return;
+    if (host.isEmpty) {
+      appLogger.w(
+        'Ignoring resolved service without host: ${resolvedService.name}',
+      );
+      return;
+    }
 
     final device = DeviceEntity(
       id: deviceId,
       userId: userId,
       name: resolvedService.name,
-      host: resolvedService.host ?? '',
+      host: host,
       port: resolvedService.port,
       lastSeen: DateTime.now(),
     );
 
     _discoveredDevices[deviceId] = device;
     _deviceStreamController.add(_discoveredDevices.values.toList());
-    appLogger.i('Service resolved: ${device.name} at ${device.host}:${device.port}');
+    appLogger.i(
+      'Service resolved: ${device.name} at ${device.host}:${device.port}',
+    );
   }
 
   void _onServiceLost(BonsoirDiscoveryEvent event) {

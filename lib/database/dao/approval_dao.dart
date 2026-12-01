@@ -10,13 +10,13 @@ class ApprovalDao extends DatabaseAccessor<AppDatabase>
   ApprovalDao(super.db);
 
   Future<List<Approval>> getApprovalsByTransactionId(String transactionId) {
-    return (select(approvals)
-          ..where((t) => t.transactionId.equals(transactionId)))
-        .get();
+    return (select(
+      approvals,
+    )..where((t) => t.transactionId.equals(transactionId))).get();
   }
 
   Future<int> insertApproval(ApprovalsCompanion approval) {
-    return into(approvals).insert(approval);
+    return into(approvals).insertOnConflictUpdate(approval);
   }
 
   Future<bool> updateApproval(Approval approval) {
@@ -24,16 +24,16 @@ class ApprovalDao extends DatabaseAccessor<AppDatabase>
   }
 
   Future<List<Approval>> getPendingApprovalsForUser(String userId) {
-    return (select(approvals)
-          ..where(
-              (t) => t.participantId.equals(userId) & t.status.equals('pending')))
+    return (select(approvals)..where(
+          (t) => t.participantId.equals(userId) & t.status.equals('pending'),
+        ))
         .get();
   }
 
   Stream<List<Approval>> watchPendingApprovalsForUser(String userId) {
-    return (select(approvals)
-          ..where(
-              (t) => t.participantId.equals(userId) & t.status.equals('pending')))
+    return (select(approvals)..where(
+          (t) => t.participantId.equals(userId) & t.status.equals('pending'),
+        ))
         .watch();
   }
 }

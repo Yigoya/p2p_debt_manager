@@ -53,10 +53,7 @@ class P2PMessage {
       type: AppConstants.messageTypeHandshake,
       senderId: senderId,
       senderDeviceId: senderDeviceId,
-      payload: {
-        'public_key': publicKey,
-        'name': name,
-      },
+      payload: {'public_key': publicKey, 'name': name},
     );
   }
 
@@ -87,10 +84,7 @@ class P2PMessage {
       type: AppConstants.messageTypeSyncResponse,
       senderId: senderId,
       senderDeviceId: senderDeviceId,
-      payload: {
-        'transactions': transactions,
-        'approvals': approvals,
-      },
+      payload: {'transactions': transactions, 'approvals': approvals},
     );
   }
 
@@ -117,6 +111,27 @@ class P2PMessage {
       senderId: senderId,
       senderDeviceId: senderDeviceId,
       payload: {'approval': approval},
+    );
+  }
+
+  factory P2PMessage.friendLink({
+    required String senderId,
+    required String senderDeviceId,
+    required String targetDeviceId,
+    required String targetPublicKey,
+    required String senderName,
+    required String senderPublicKey,
+  }) {
+    return P2PMessage(
+      type: AppConstants.messageTypeFriendLink,
+      senderId: senderId,
+      senderDeviceId: senderDeviceId,
+      payload: {
+        'target_device_id': targetDeviceId,
+        'target_public_key': targetPublicKey,
+        'sender_name': senderName,
+        'sender_public_key': senderPublicKey,
+      },
     );
   }
 

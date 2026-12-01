@@ -39,6 +39,7 @@ class ApprovalWithTransaction {
 
 class ApprovalsNotifier extends StateNotifier<ApprovalsState> {
   final Ref _ref;
+  static const String _paidRequestPrefix = 'paid_request:';
 
   ApprovalsNotifier(this._ref) : super(const ApprovalsState()) {
     loadApprovals();
@@ -59,20 +60,21 @@ class ApprovalsNotifier extends StateNotifier<ApprovalsState> {
         return;
       }
 
-      final approvalsResult =
-          await approvalRepo.getPendingApprovalsForUser(user.id);
+      final approvalsResult = await approvalRepo.getPendingApprovalsForUser(
+        user.id,
+      );
       final approvals = approvalsResult.value ?? [];
 
       final withTransactions = <ApprovalWithTransaction>[];
       for (final approval in approvals) {
-        final txnResult =
-            await txnRepo.getTransactionById(approval.transactionId);
+        final txnResult = await txnRepo.getTransactionById(
+          approval.transactionId,
+        );
         final txn = txnResult.value;
         if (txn != null) {
-          withTransactions.add(ApprovalWithTransaction(
-            approval: approval,
-            transaction: txn,
-          ));
+          withTransactions.add(
+            ApprovalWithTransaction(approval: approval, transaction: txn),
+          );
         }
       }
 
@@ -81,10 +83,7 @@ class ApprovalsNotifier extends StateNotifier<ApprovalsState> {
         isLoading: false,
       );
     } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        error: e.toString(),
-      );
+      state = state.copyWith(isLoading: false, error: e.toString());
     }
   }
 
@@ -115,23 +114,46 @@ class ApprovalsNotifier extends StateNotifier<ApprovalsState> {
       final signedApproval = updatedApproval.copyWith(signature: signature);
       await approvalRepo.updateApproval(signedApproval);
 
-      // Check if all approvals for this transaction are approved
-      final allApprovalsResult =
-          await approvalRepo.getApprovalsByTransactionId(
-              approval.transactionId);
-      final allApprovals = allApprovalsResult.value ?? [];
+      final isPaidRequest =
+          signedApproval.comment?.startsWith(_paidRequestPrefix) ?? false;
 
-      final allApproved = allApprovals
-          .every((a) => a.status == ApprovalStatus.approved);
+      final txnResult = await txnRepo.getTransactionById(
+        approval.transactionId,
+      );
+      final txn = txnResult.value;
+      if (txn == null) {
+        await syncEngine.propagateApproval(signedApproval);
+        await loadApprovals();
+        return;
+      }
 
-      if (allApproved) {
-        final txnResult =
-            await txnRepo.getTransactionById(approval.transactionId);
-        final txn = txnResult.value;
-        if (txn != null) {
-          final updatedTxn =
-              txn.copyWith(status: TransactionStatus.confirmed);
+      if (isPaidRequest) {
+        final updatedTxn = txn.copyWith(
+          status: TransactionStatus.paid,
+          version: txn.version + 1,
+        );
+        await txnRepo.updateTransaction(updatedTxn);
+        await syncEngine.propagateTransaction(updatedTxn);
+      } else {
+        // Check if all debt approvals for this transaction are approved
+        final allApprovalsResult = await approvalRepo
+            .getApprovalsByTransactionId(approval.transactionId);
+        final allApprovals = allApprovalsResult.value ?? [];
+        final debtApprovals = allApprovals
+            .where((a) => !(a.comment?.startsWith(_paidRequestPrefix) ?? false))
+            .toList();
+
+        final allApproved =
+            debtApprovals.isNotEmpty &&
+            debtApprovals.every((a) => a.status == ApprovalStatus.approved);
+
+        if (allApproved) {
+          final updatedTxn = txn.copyWith(
+            status: TransactionStatus.confirmed,
+            version: txn.version + 1,
+          );
           await txnRepo.updateTransaction(updatedTxn);
+          await syncEngine.propagateTransaction(updatedTxn);
         }
       }
 
@@ -142,8 +164,39 @@ class ApprovalsNotifier extends StateNotifier<ApprovalsState> {
     }
   }
 
+  Future<void> approveByTransactionId(String transactionId) async {
+    try {
+      final userRepo = _ref.read(userRepositoryProvider);
+      final approvalRepo = _ref.read(approvalRepositoryProvider);
+
+      final userResult = await userRepo.getCurrentUser();
+      final user = userResult.value;
+      if (user == null) return;
+
+      final approvalsResult = await approvalRepo.getPendingApprovalsForUser(
+        user.id,
+      );
+      final pending = approvalsResult.value ?? [];
+
+      ApprovalEntity? approval;
+      for (final a in pending) {
+        if (a.transactionId == transactionId) {
+          approval = a;
+          break;
+        }
+      }
+      if (approval == null) return;
+
+      await approveTransaction(approval);
+    } catch (e) {
+      state = state.copyWith(error: e.toString());
+    }
+  }
+
   Future<void> rejectTransaction(
-      ApprovalEntity approval, String? comment) async {
+    ApprovalEntity approval,
+    String? comment,
+  ) async {
     try {
       final approvalRepo = _ref.read(approvalRepositoryProvider);
       final txnRepo = _ref.read(transactionRepositoryProvider);
@@ -170,13 +223,21 @@ class ApprovalsNotifier extends StateNotifier<ApprovalsState> {
       final signedApproval = updatedApproval.copyWith(signature: signature);
       await approvalRepo.updateApproval(signedApproval);
 
-      // Reject the transaction
-      final txnResult =
-          await txnRepo.getTransactionById(approval.transactionId);
+      final txnResult = await txnRepo.getTransactionById(
+        approval.transactionId,
+      );
       final txn = txnResult.value;
       if (txn != null) {
-        final updatedTxn = txn.copyWith(status: TransactionStatus.rejected);
+        final isPaidRequest =
+            signedApproval.comment?.startsWith(_paidRequestPrefix) ?? false;
+        final updatedTxn = txn.copyWith(
+          status: isPaidRequest
+              ? TransactionStatus.confirmed
+              : TransactionStatus.rejected,
+          version: txn.version + 1,
+        );
         await txnRepo.updateTransaction(updatedTxn);
+        await syncEngine.propagateTransaction(updatedTxn);
       }
 
       await syncEngine.propagateApproval(signedApproval);
@@ -186,9 +247,13 @@ class ApprovalsNotifier extends StateNotifier<ApprovalsState> {
     }
   }
 
-  Future<void> requestEdit(
-      ApprovalEntity approval, String comment) async {
+  Future<void> requestEdit(ApprovalEntity approval, String comment) async {
     try {
+      if (approval.comment?.startsWith(_paidRequestPrefix) ?? false) {
+        // Edit request is not applicable for paid confirmation requests.
+        return;
+      }
+
       final approvalRepo = _ref.read(approvalRepositoryProvider);
       final cryptoService = _ref.read(cryptoServiceProvider);
       final userRepo = _ref.read(userRepositoryProvider);
@@ -222,5 +287,5 @@ class ApprovalsNotifier extends StateNotifier<ApprovalsState> {
 
 final approvalsProvider =
     StateNotifierProvider<ApprovalsNotifier, ApprovalsState>((ref) {
-  return ApprovalsNotifier(ref);
-});
+      return ApprovalsNotifier(ref);
+    });

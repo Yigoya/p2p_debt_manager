@@ -2,7 +2,14 @@ import 'package:equatable/equatable.dart';
 
 enum SplitType { equal, custom, percentage }
 
-enum TransactionStatus { pending, confirmed, rejected, editRequested }
+enum TransactionStatus {
+  pending,
+  confirmed,
+  paymentRequested,
+  rejected,
+  editRequested,
+  paid,
+}
 
 class TransactionEntity extends Equatable {
   final String id;
@@ -119,8 +126,18 @@ class TransactionEntity extends Equatable {
 
   @override
   List<Object?> get props => [
-    id, title, description, amount, currency, payerId,
-    participantIds, splitType, splitValues, createdAt,
-    status, signature, version,
+    id,
+    title,
+    description,
+    amount,
+    currency,
+    payerId,
+    participantIds,
+    splitType,
+    splitValues,
+    createdAt,
+    status,
+    signature,
+    version,
   ];
 }

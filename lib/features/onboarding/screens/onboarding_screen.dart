@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:p2p_debt_manager/core/providers/app_providers.dart';
 import 'package:p2p_debt_manager/core/theme/app_theme.dart';
+import 'package:p2p_debt_manager/core/utils/id_generator.dart';
+import 'package:p2p_debt_manager/domain/entities/friend_entity.dart';
 import 'package:p2p_debt_manager/features/home/home_screen.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
@@ -42,19 +44,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 'P2P Debt Manager',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 'Track expenses & debts with friends\nNo server required',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .onSurface
-                          .withAlpha(153),
-                    ),
+                  color: Theme.of(context).colorScheme.onSurface.withAlpha(153),
+                ),
               ),
               const Spacer(),
               TextField(
@@ -82,21 +81,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           color: Colors.white,
                         ),
                       )
-                    : const Text(
-                        'Get Started',
-                        style: TextStyle(fontSize: 16),
-                      ),
+                    : const Text('Get Started', style: TextStyle(fontSize: 16)),
               ),
               const SizedBox(height: 16),
               Text(
                 'Your data stays on your device.\nSecured with Ed25519 cryptography.',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .onSurface
-                          .withAlpha(102),
-                    ),
+                  color: Theme.of(context).colorScheme.onSurface.withAlpha(102),
+                ),
               ),
               const Spacer(flex: 1),
             ],
@@ -143,15 +136,70 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             final txns = await txnRepo.getTransactionsByIds(ids);
             return txns.value ?? [];
           },
+          getTransactionById: (id) async {
+            final txnRepo = ref.read(transactionRepositoryProvider);
+            final txn = await txnRepo.getTransactionById(id);
+            return txn.value;
+          },
+          updateTransaction: (txn) async {
+            final txnRepo = ref.read(transactionRepositoryProvider);
+            await txnRepo.updateTransaction(txn);
+          },
+          getApprovalsByTransactionId: (transactionId) async {
+            final approvalRepo = ref.read(approvalRepositoryProvider);
+            final approvals = await approvalRepo.getApprovalsByTransactionId(
+              transactionId,
+            );
+            return approvals.value ?? [];
+          },
           saveTransaction: (txn) async {
             final txnRepo = ref.read(transactionRepositoryProvider);
-            await txnRepo.createTransaction(txn);
+            final existing = await txnRepo.getTransactionById(txn.id);
+            if (existing.value != null) {
+              await txnRepo.updateTransaction(txn);
+            } else {
+              await txnRepo.createTransaction(txn);
+            }
           },
           saveApproval: (approval) async {
             final approvalRepo = ref.read(approvalRepositoryProvider);
-            await approvalRepo.createApproval(approval);
+            final existingByTxn = await approvalRepo
+                .getApprovalsByTransactionId(approval.transactionId);
+            final existing = (existingByTxn.value ?? const []).any(
+              (a) => a.id == approval.id,
+            );
+
+            if (existing) {
+              await approvalRepo.updateApproval(approval);
+            } else {
+              await approvalRepo.createApproval(approval);
+            }
+          },
+          saveFriend: (friend) async {
+            final friendRepo = ref.read(friendRepositoryProvider);
+            final existing = await friendRepo.getFriendByPublicKey(
+              friend.publicKey,
+            );
+            if (existing.value != null) {
+              return;
+            }
+
+            final toSave = FriendEntity(
+              id: friend.id.isNotEmpty ? friend.id : IdGenerator.generate(),
+              name: friend.name,
+              publicKey: friend.publicKey,
+              deviceId: friend.deviceId,
+              createdAt: DateTime.now(),
+            );
+            await friendRepo.addFriend(toSave);
           },
         );
+
+        // Important: start networking immediately after first user creation.
+        // Without this, peer discovery/link messages won't work until app restart.
+        await syncEngine.start();
+
+        if (!mounted) return;
 
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => const HomeScreen()),
@@ -160,10 +208,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: Colors.red,
-          ),
+          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
         );
       }
     } finally {

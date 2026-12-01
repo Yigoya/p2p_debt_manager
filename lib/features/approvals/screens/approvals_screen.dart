@@ -7,6 +7,8 @@ import 'package:p2p_debt_manager/features/approvals/providers/approvals_provider
 class ApprovalsScreen extends ConsumerWidget {
   const ApprovalsScreen({super.key});
 
+  static const String _paidRequestPrefix = 'paid_request:';
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(approvalsProvider);
@@ -26,7 +28,10 @@ class ApprovalsScreen extends ConsumerWidget {
         itemCount: state.pendingApprovals.length,
         itemBuilder: (context, index) {
           return _buildApprovalCard(
-              context, ref, state.pendingApprovals[index]);
+            context,
+            ref,
+            state.pendingApprovals[index],
+          );
         },
       ),
     );
@@ -40,28 +45,21 @@ class ApprovalsScreen extends ConsumerWidget {
           Icon(
             Icons.check_circle_outline_rounded,
             size: 64,
-            color:
-                Theme.of(context).colorScheme.onSurface.withAlpha(102),
+            color: Theme.of(context).colorScheme.onSurface.withAlpha(102),
           ),
           const SizedBox(height: 16),
           Text(
             'All caught up!',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .onSurface
-                      .withAlpha(153),
-                ),
+              color: Theme.of(context).colorScheme.onSurface.withAlpha(153),
+            ),
           ),
           const SizedBox(height: 8),
           Text(
             'No pending approvals',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .onSurface
-                      .withAlpha(102),
-                ),
+              color: Theme.of(context).colorScheme.onSurface.withAlpha(102),
+            ),
           ),
         ],
       ),
@@ -74,6 +72,8 @@ class ApprovalsScreen extends ConsumerWidget {
     ApprovalWithTransaction item,
   ) {
     final txn = item.transaction;
+    final isPaidRequest =
+        item.approval.comment?.startsWith(_paidRequestPrefix) ?? false;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -85,10 +85,12 @@ class ApprovalsScreen extends ConsumerWidget {
             Row(
               children: [
                 CircleAvatar(
-                  backgroundColor: AppTheme.warningColor.withAlpha(26),
+                  backgroundColor:
+                      (isPaidRequest ? Colors.blue : AppTheme.warningColor)
+                          .withAlpha(26),
                   child: Icon(
-                    Icons.pending_actions,
-                    color: AppTheme.warningColor,
+                    isPaidRequest ? Icons.payments : Icons.pending_actions,
+                    color: isPaidRequest ? Colors.blue : AppTheme.warningColor,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -97,7 +99,9 @@ class ApprovalsScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        txn.title,
+                        isPaidRequest
+                            ? 'Confirm payment • ${txn.title}'
+                            : txn.title,
                         style: const TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 16,
@@ -106,10 +110,9 @@ class ApprovalsScreen extends ConsumerWidget {
                       Text(
                         AppDateUtils.formatRelative(txn.createdAt),
                         style: TextStyle(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onSurface
-                              .withAlpha(102),
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.onSurface.withAlpha(102),
                         ),
                       ),
                     ],
@@ -129,10 +132,7 @@ class ApprovalsScreen extends ConsumerWidget {
               Text(
                 txn.description!,
                 style: TextStyle(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .onSurface
-                      .withAlpha(153),
+                  color: Theme.of(context).colorScheme.onSurface.withAlpha(153),
                 ),
               ),
             ],
@@ -141,10 +141,7 @@ class ApprovalsScreen extends ConsumerWidget {
               '${txn.participantIds.length} participants | ${txn.splitType.name} split',
               style: TextStyle(
                 fontSize: 12,
-                color: Theme.of(context)
-                    .colorScheme
-                    .onSurface
-                    .withAlpha(102),
+                color: Theme.of(context).colorScheme.onSurface.withAlpha(102),
               ),
             ),
             const SizedBox(height: 16),
@@ -152,11 +149,10 @@ class ApprovalsScreen extends ConsumerWidget {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () =>
-                        _showRejectDialog(context, ref, item),
+                    onPressed: () => _showRejectDialog(context, ref, item),
                     icon: const Icon(Icons.close, color: Colors.red),
-                    label: const Text(
-                      'Reject',
+                    label: Text(
+                      isPaidRequest ? 'Reject Paid' : 'Reject',
                       style: TextStyle(color: Colors.red),
                     ),
                     style: OutlinedButton.styleFrom(
@@ -164,21 +160,23 @@ class ApprovalsScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () =>
-                        _showEditRequestDialog(context, ref, item),
-                    icon: const Icon(Icons.edit, color: Colors.orange),
-                    label: const Text(
-                      'Request Edit',
-                      style: TextStyle(color: Colors.orange),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: Colors.orange),
+                if (!isPaidRequest) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () =>
+                          _showEditRequestDialog(context, ref, item),
+                      icon: const Icon(Icons.edit, color: Colors.orange),
+                      label: const Text(
+                        'Request Edit',
+                        style: TextStyle(color: Colors.orange),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Colors.orange),
+                      ),
                     ),
                   ),
-                ),
+                ],
                 const SizedBox(width: 8),
                 Expanded(
                   child: ElevatedButton.icon(
@@ -188,7 +186,7 @@ class ApprovalsScreen extends ConsumerWidget {
                           .approveTransaction(item.approval);
                     },
                     icon: const Icon(Icons.check),
-                    label: const Text('Approve'),
+                    label: Text(isPaidRequest ? 'Approve Paid' : 'Approve'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.successColor,
                     ),
@@ -215,9 +213,7 @@ class ApprovalsScreen extends ConsumerWidget {
         title: const Text('Reject Transaction'),
         content: TextField(
           controller: commentController,
-          decoration: const InputDecoration(
-            labelText: 'Reason (optional)',
-          ),
+          decoration: const InputDecoration(labelText: 'Reason (optional)'),
           maxLines: 2,
         ),
         actions: [
@@ -227,7 +223,9 @@ class ApprovalsScreen extends ConsumerWidget {
           ),
           TextButton(
             onPressed: () {
-              ref.read(approvalsProvider.notifier).rejectTransaction(
+              ref
+                  .read(approvalsProvider.notifier)
+                  .rejectTransaction(
                     item.approval,
                     commentController.text.trim().isNotEmpty
                         ? commentController.text.trim()
@@ -255,9 +253,7 @@ class ApprovalsScreen extends ConsumerWidget {
         title: const Text('Request Edit'),
         content: TextField(
           controller: commentController,
-          decoration: const InputDecoration(
-            labelText: 'What needs to change?',
-          ),
+          decoration: const InputDecoration(labelText: 'What needs to change?'),
           maxLines: 2,
         ),
         actions: [

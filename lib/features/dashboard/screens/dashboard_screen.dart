@@ -28,8 +28,9 @@ class DashboardScreen extends ConsumerWidget {
           if (state.recentTransactions.isEmpty)
             _buildEmptyState(context)
           else
-            ...state.recentTransactions
-                .map((txn) => _buildTransactionCard(context, txn, state)),
+            ...state.recentTransactions.map(
+              (txn) => _buildTransactionCard(context, txn, state),
+            ),
         ],
       ),
     );
@@ -81,11 +82,10 @@ class DashboardScreen extends ConsumerWidget {
                 Text(
                   title,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSurface
-                            .withAlpha(153),
-                      ),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.onSurface.withAlpha(153),
+                  ),
                 ),
               ],
             ),
@@ -93,9 +93,9 @@ class DashboardScreen extends ConsumerWidget {
             Text(
               AppDateUtils.formatCurrency(amount),
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: color,
-                  ),
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
             ),
           ],
         ),
@@ -106,9 +106,9 @@ class DashboardScreen extends ConsumerWidget {
   Widget _buildSectionHeader(BuildContext context, String title) {
     return Text(
       title,
-      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
+      style: Theme.of(
+        context,
+      ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
     );
   }
 
@@ -121,30 +121,21 @@ class DashboardScreen extends ConsumerWidget {
             Icon(
               Icons.receipt_long_rounded,
               size: 48,
-              color: Theme.of(context)
-                  .colorScheme
-                  .onSurface
-                  .withAlpha(102),
+              color: Theme.of(context).colorScheme.onSurface.withAlpha(102),
             ),
             const SizedBox(height: 16),
             Text(
               'No transactions yet',
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onSurface
-                        .withAlpha(153),
-                  ),
+                color: Theme.of(context).colorScheme.onSurface.withAlpha(153),
+              ),
             ),
             const SizedBox(height: 8),
             Text(
               'Create your first transaction to get started',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onSurface
-                        .withAlpha(102),
-                  ),
+                color: Theme.of(context).colorScheme.onSurface.withAlpha(102),
+              ),
             ),
           ],
         ),
@@ -161,8 +152,10 @@ class DashboardScreen extends ConsumerWidget {
     final statusColor = switch (txn.status) {
       TransactionStatus.pending => AppTheme.warningColor,
       TransactionStatus.confirmed => AppTheme.successColor,
+      TransactionStatus.paymentRequested => Colors.blue,
       TransactionStatus.rejected => AppTheme.errorColor,
       TransactionStatus.editRequested => Colors.orange,
+      TransactionStatus.paid => Colors.teal,
     };
 
     return Card(

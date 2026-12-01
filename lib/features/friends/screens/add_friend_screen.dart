@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:p2p_debt_manager/core/providers/app_providers.dart';
 import 'package:p2p_debt_manager/core/utils/id_generator.dart';
 import 'package:p2p_debt_manager/features/friends/providers/friends_provider.dart';
+import 'package:p2p_debt_manager/features/friends/screens/qr_scanner_screen.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 class AddFriendScreen extends ConsumerStatefulWidget {
@@ -51,10 +52,7 @@ class _AddFriendScreenState extends ConsumerState<AddFriendScreen>
       ),
       body: TabBarView(
         controller: _tabController,
-        children: [
-          _buildQRTab(context),
-          _buildManualTab(context),
-        ],
+        children: [_buildQRTab(context), _buildManualTab(context)],
       ),
     );
   }
@@ -87,11 +85,8 @@ class _AddFriendScreenState extends ConsumerState<AddFriendScreen>
               Text(
                 'Let your friend scan this to add you',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .onSurface
-                          .withAlpha(153),
-                    ),
+                  color: Theme.of(context).colorScheme.onSurface.withAlpha(153),
+                ),
               ),
               const SizedBox(height: 24),
               Container(
@@ -116,9 +111,9 @@ class _AddFriendScreenState extends ConsumerState<AddFriendScreen>
               const SizedBox(height: 24),
               Text(
                 user.name,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 32),
               const Divider(),
@@ -129,7 +124,7 @@ class _AddFriendScreenState extends ConsumerState<AddFriendScreen>
               ),
               const SizedBox(height: 16),
               ElevatedButton.icon(
-                onPressed: () => _scanQRCode(context),
+                onPressed: _scanQRCode,
                 icon: const Icon(Icons.camera_alt),
                 label: const Text('Scan QR Code'),
               ),
@@ -150,20 +145,31 @@ class _AddFriendScreenState extends ConsumerState<AddFriendScreen>
             'Add friend manually',
             style: Theme.of(context).textTheme.titleLarge,
           ),
+          const SizedBox(height: 8),
+          Text(
+            'For quick testing, just enter a name',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurface.withAlpha(153),
+            ),
+          ),
           const SizedBox(height: 24),
           TextField(
             controller: _nameController,
             decoration: const InputDecoration(
               labelText: 'Friend\'s Name',
               prefixIcon: Icon(Icons.person),
+              hintText: 'e.g., Abel, Nahom, Sara',
             ),
+            textCapitalization: TextCapitalization.words,
+            onSubmitted: (_) => _addFriendManually(),
           ),
           const SizedBox(height: 16),
           TextField(
             controller: _publicKeyController,
             decoration: const InputDecoration(
-              labelText: 'Public Key',
+              labelText: 'Public Key (optional)',
               prefixIcon: Icon(Icons.key),
+              hintText: 'Leave empty for testing',
             ),
             maxLines: 2,
           ),
@@ -171,39 +177,68 @@ class _AddFriendScreenState extends ConsumerState<AddFriendScreen>
           TextField(
             controller: _deviceIdController,
             decoration: const InputDecoration(
-              labelText: 'Device ID',
+              labelText: 'Device ID (optional)',
               prefixIcon: Icon(Icons.devices),
+              hintText: 'Leave empty for testing',
             ),
           ),
           const SizedBox(height: 24),
-          ElevatedButton(
+          ElevatedButton.icon(
             onPressed: _addFriendManually,
-            child: const Text('Add Friend'),
+            icon: const Icon(Icons.person_add),
+            label: const Text('Add Friend'),
+            style: ElevatedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Future<void> _scanQRCode(BuildContext context) async {
-    // In production, this would open the camera to scan a QR code
-    // For now, show a dialog explaining this needs camera access
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('QR Scanner'),
-        content: const Text(
-          'QR scanning requires camera access. '
-          'On a real device, the camera would open to scan your friend\'s QR code.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
+  Future<void> _scanQRCode() async {
+    try {
+      final result = await Navigator.push<Map<String, dynamic>>(
+        context,
+        MaterialPageRoute(builder: (_) => const QRScannerScreen()),
+      );
+
+      if (result != null && mounted) {
+        // Extract friend data from QR code
+        final friendUserId = result['id'] as String;
+        final name = result['name'] as String;
+        final publicKey = result['public_key'] as String;
+        final deviceId = result['device_id'] as String;
+
+        // Add the friend
+        await ref
+            .read(friendsProvider.notifier)
+            .addFriend(
+              friendId: friendUserId,
+              name: name,
+              publicKey: publicKey,
+              deviceId: deviceId,
+            );
+
+        // Ask the scanned device to add us back (mutual friendship)
+        final syncEngine = ref.read(syncEngineProvider);
+        await syncEngine.propagateFriendLinkRequest(
+          targetDeviceId: deviceId,
+          targetPublicKey: publicKey,
+        );
+
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$name added. Sending add-back request...'),
+            backgroundColor: Colors.green,
           ),
-        ],
-      ),
-    );
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _showError('Failed to scan QR code: ${e.toString()}');
+    }
   }
 
   void _addFriendManually() {
@@ -216,16 +251,28 @@ class _AddFriendScreenState extends ConsumerState<AddFriendScreen>
       return;
     }
 
-    if (publicKey.isEmpty) {
-      _showError('Please enter a public key');
-      return;
-    }
+    // Generate dummy keys if not provided (for testing purposes)
+    final finalPublicKey = publicKey.isNotEmpty
+        ? publicKey
+        : 'pk_${IdGenerator.generate().substring(0, 8)}';
+    final finalDeviceId = deviceId.isNotEmpty
+        ? deviceId
+        : IdGenerator.generate();
 
-    ref.read(friendsProvider.notifier).addFriend(
+    ref
+        .read(friendsProvider.notifier)
+        .addFriend(
           name: name,
-          publicKey: publicKey,
-          deviceId: deviceId.isNotEmpty ? deviceId : IdGenerator.generate(),
+          publicKey: finalPublicKey,
+          deviceId: finalDeviceId,
         );
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$name added successfully!'),
+        backgroundColor: Colors.green,
+      ),
+    );
 
     Navigator.pop(context);
   }

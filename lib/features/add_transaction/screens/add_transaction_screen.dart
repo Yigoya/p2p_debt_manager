@@ -4,12 +4,15 @@ import 'package:p2p_debt_manager/core/constants/app_constants.dart';
 import 'package:p2p_debt_manager/core/theme/app_theme.dart';
 import 'package:p2p_debt_manager/domain/entities/transaction_entity.dart';
 import 'package:p2p_debt_manager/features/friends/providers/friends_provider.dart';
+import 'package:p2p_debt_manager/features/friends/screens/add_friend_screen.dart';
 import 'package:p2p_debt_manager/features/transactions/providers/transactions_provider.dart';
 import 'package:p2p_debt_manager/features/dashboard/providers/dashboard_provider.dart';
 import 'package:p2p_debt_manager/core/providers/app_providers.dart';
 
 class AddTransactionScreen extends ConsumerStatefulWidget {
-  const AddTransactionScreen({super.key});
+  final String? preselectedFriendId;
+
+  const AddTransactionScreen({super.key, this.preselectedFriendId});
 
   @override
   ConsumerState<AddTransactionScreen> createState() =>
@@ -27,6 +30,14 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   final Set<String> _selectedFriendIds = {};
   String _currency = AppConstants.defaultCurrency;
   bool _showNlpInput = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.preselectedFriendId != null) {
+      _selectedFriendIds.add(widget.preselectedFriendId!);
+    }
+  }
 
   @override
   void dispose() {
@@ -178,7 +189,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
               Expanded(
                 flex: 1,
                 child: DropdownButtonFormField<String>(
-                  value: _currency,
+                  initialValue: _currency,
                   decoration: const InputDecoration(labelText: 'Currency'),
                   items: const [
                     DropdownMenuItem(value: 'ETB', child: Text('ETB')),
@@ -228,22 +239,57 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                 setState(() => _splitType = v.first),
           ),
           const SizedBox(height: 24),
-          Text(
-            'Participants',
-            style: Theme.of(context).textTheme.titleSmall,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Participants',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              TextButton.icon(
+                onPressed: () => _navigateToAddFriend(context),
+                icon: const Icon(Icons.person_add, size: 18),
+                label: const Text('Add Friend'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           if (friendsState.friends.isEmpty)
             Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'Add friends first to create transactions',
-                  style: TextStyle(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onSurface
-                        .withAlpha(153),
+              child: InkWell(
+                onTap: () => _navigateToAddFriend(context),
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.people_outline,
+                        size: 48,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .onSurface
+                            .withAlpha(102),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'No friends yet',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Tap to add friends to split expenses',
+                        style: TextStyle(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurface
+                              .withAlpha(153),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -355,5 +401,16 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.red),
     );
+  }
+
+  Future<void> _navigateToAddFriend(BuildContext context) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const AddFriendScreen(),
+      ),
+    );
+    // Refresh friends list after returning
+    ref.read(friendsProvider.notifier).loadFriends();
   }
 }

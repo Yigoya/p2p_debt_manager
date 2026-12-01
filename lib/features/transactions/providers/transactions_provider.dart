@@ -6,12 +6,14 @@ import 'package:p2p_debt_manager/domain/entities/transaction_entity.dart';
 
 class TransactionsState {
   final List<TransactionEntity> transactions;
+  final String? currentUserId;
   final bool isLoading;
   final String? error;
   final TransactionFilter filter;
 
   const TransactionsState({
     this.transactions = const [],
+    this.currentUserId,
     this.isLoading = true,
     this.error,
     this.filter = TransactionFilter.all,
@@ -19,12 +21,14 @@ class TransactionsState {
 
   TransactionsState copyWith({
     List<TransactionEntity>? transactions,
+    String? currentUserId,
     bool? isLoading,
     String? error,
     TransactionFilter? filter,
   }) {
     return TransactionsState(
       transactions: transactions ?? this.transactions,
+      currentUserId: currentUserId ?? this.currentUserId,
       isLoading: isLoading ?? this.isLoading,
       error: error,
       filter: filter ?? this.filter,
@@ -32,7 +36,14 @@ class TransactionsState {
   }
 }
 
-enum TransactionFilter { all, pending, confirmed, rejected }
+enum TransactionFilter {
+  all,
+  pending,
+  confirmed,
+  paymentRequested,
+  paid,
+  rejected,
+}
 
 class TransactionsNotifier extends StateNotifier<TransactionsState> {
   final Ref _ref;
@@ -45,7 +56,10 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     state = state.copyWith(isLoading: true);
 
     try {
+      final userRepo = _ref.read(userRepositoryProvider);
       final txnRepo = _ref.read(transactionRepositoryProvider);
+      final userResult = await userRepo.getCurrentUser();
+      final currentUserId = userResult.value?.id;
       final result = await txnRepo.getAllTransactions();
       var transactions = result.value ?? [];
 
@@ -61,9 +75,19 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
               .where((t) => t.status == TransactionStatus.confirmed)
               .toList();
           break;
+        case TransactionFilter.paymentRequested:
+          transactions = transactions
+              .where((t) => t.status == TransactionStatus.paymentRequested)
+              .toList();
+          break;
         case TransactionFilter.rejected:
           transactions = transactions
               .where((t) => t.status == TransactionStatus.rejected)
+              .toList();
+          break;
+        case TransactionFilter.paid:
+          transactions = transactions
+              .where((t) => t.status == TransactionStatus.paid)
               .toList();
           break;
         case TransactionFilter.all:
@@ -73,15 +97,10 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
       // Sort by date
       transactions.sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-      state = state.copyWith(
-        transactions: transactions,
-        isLoading: false,
-      );
+      state = state.copyWith(transactions: transactions, isLoading: false);
+      state = state.copyWith(currentUserId: currentUserId);
     } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        error: e.toString(),
-      );
+      state = state.copyWith(isLoading: false, error: e.toString());
     }
   }
 
@@ -179,6 +198,62 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     }
   }
 
+  Future<void> requestPaidConfirmation(TransactionEntity transaction) async {
+    try {
+      if (transaction.status != TransactionStatus.confirmed) {
+        return;
+      }
+
+      final userRepo = _ref.read(userRepositoryProvider);
+      final approvalRepo = _ref.read(approvalRepositoryProvider);
+      final cryptoService = _ref.read(cryptoServiceProvider);
+      final txnRepo = _ref.read(transactionRepositoryProvider);
+      final syncEngine = _ref.read(syncEngineProvider);
+
+      final userResult = await userRepo.getCurrentUser();
+      final user = userResult.value;
+      if (user == null) return;
+
+      // Only a debtor participant can request paid confirmation from payer.
+      if (user.id == transaction.payerId ||
+          !transaction.participantIds.contains(user.id)) {
+        return;
+      }
+
+      final now = DateTime.now();
+      final paidApproval = ApprovalEntity(
+        id: '${transaction.id}_paid_${transaction.payerId}_${user.id}',
+        transactionId: transaction.id,
+        participantId: transaction.payerId,
+        status: ApprovalStatus.pending,
+        comment: 'paid_request:${user.id}',
+        createdAt: now,
+        updatedAt: now,
+        signature: '',
+      );
+
+      final signature = await cryptoService.sign(
+        paidApproval.signingPayload,
+        user.privateKey,
+      );
+      final signedPaidApproval = paidApproval.copyWith(signature: signature);
+
+      await approvalRepo.createApproval(signedPaidApproval);
+
+      final paymentRequestedTxn = transaction.copyWith(
+        status: TransactionStatus.paymentRequested,
+        version: transaction.version + 1,
+      );
+
+      await txnRepo.updateTransaction(paymentRequestedTxn);
+      await syncEngine.propagateApproval(signedPaidApproval);
+      await syncEngine.propagateTransaction(paymentRequestedTxn);
+      await loadTransactions();
+    } catch (e) {
+      state = state.copyWith(error: e.toString());
+    }
+  }
+
   Map<String, double> _calculateSplitValues({
     required double amount,
     required List<String> participantIds,
@@ -205,5 +280,5 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
 
 final transactionsProvider =
     StateNotifierProvider<TransactionsNotifier, TransactionsState>((ref) {
-  return TransactionsNotifier(ref);
-});
+      return TransactionsNotifier(ref);
+    });

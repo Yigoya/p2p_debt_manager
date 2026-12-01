@@ -86,12 +86,19 @@ class FriendsNotifier extends StateNotifier<FriendsState> {
     required String name,
     required String publicKey,
     required String deviceId,
+    String? friendId,
   }) async {
     try {
       final friendRepo = _ref.read(friendRepositoryProvider);
 
+      final existing = await friendRepo.getFriendByPublicKey(publicKey);
+      if (existing.value != null) {
+        await loadFriends();
+        return;
+      }
+
       final friend = FriendEntity(
-        id: IdGenerator.generate(),
+        id: friendId ?? IdGenerator.generate(),
         name: name,
         publicKey: publicKey,
         deviceId: deviceId,

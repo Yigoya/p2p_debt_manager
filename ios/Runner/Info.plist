@@ -66,5 +66,13 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Camera access is required to scan QR codes for adding friends</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Local network access is required to discover nearby devices and sync data directly.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_p2pdebt._tcp</string>
+	</array>
 </dict>
 </plist>

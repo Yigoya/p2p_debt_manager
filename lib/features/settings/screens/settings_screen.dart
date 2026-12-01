@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:p2p_debt_manager/core/providers/app_providers.dart';
 import 'package:p2p_debt_manager/core/theme/app_theme.dart';
+import 'package:p2p_debt_manager/features/settings/screens/network_debug_screen.dart';
 import 'package:p2p_debt_manager/sync/sync_engine.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -144,6 +145,21 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: Text(
                 '${ref.read(discoveryServiceProvider).currentDevices.length} devices',
               ),
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.bug_report),
+              title: const Text('Network Debug'),
+              subtitle: const Text('View detailed network status'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const NetworkDebugScreen(),
+                  ),
+                );
+              },
             ),
           ],
         ),

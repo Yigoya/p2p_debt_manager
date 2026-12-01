@@ -29,5 +29,6 @@ class AppConstants {
   static const String messageTypeSyncResponse = 'sync_response';
   static const String messageTypeTransaction = 'transaction';
   static const String messageTypeApproval = 'approval';
+  static const String messageTypeFriendLink = 'friend_link';
   static const String messageTypeAck = 'ack';
 }
